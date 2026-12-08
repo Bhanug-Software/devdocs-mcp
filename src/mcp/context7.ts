@@ -3,6 +3,7 @@ import {
   StdioClientTransport,
   getDefaultEnvironment,
 } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 
 const CLIENT_INFO = { name: "devdocs-mcp", version: "1.0.0" };
 const CONTEXT7_PACKAGE = "@upstash/context7-mcp";
@@ -39,8 +40,14 @@ export async function connectToContext7(options: Context7Options = {}): Promise<
   return client;
 }
 
-export async function listToolSummaries(client: Client): Promise<ToolSummary[]> {
+/** Returns Context7's full tool definitions, including each tool's input schema. */
+export async function listTools(client: Client): Promise<Tool[]> {
   const { tools } = await client.listTools();
+  return tools;
+}
+
+export async function listToolSummaries(client: Client): Promise<ToolSummary[]> {
+  const tools = await listTools(client);
   return tools.map((tool) => ({
     name: tool.name,
     description: tool.description ?? "",
