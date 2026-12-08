@@ -2,8 +2,11 @@ import "dotenv/config";
 
 export interface AppConfig {
   openaiApiKey: string;
+  openaiModel: string;
   context7ApiKey?: string;
 }
+
+const DEFAULT_OPENAI_MODEL = "gpt-5.4-mini";
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -18,6 +21,7 @@ function requireEnv(name: string): string {
 export function loadConfig(): AppConfig {
   return {
     openaiApiKey: requireEnv("OPENAI_API_KEY"),
+    openaiModel: process.env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL,
     context7ApiKey: process.env.CONTEXT7_API_KEY || undefined,
   };
 }
