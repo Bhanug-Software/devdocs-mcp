@@ -28,6 +28,8 @@ async function main(): Promise<void> {
       openai,
       model: config.openaiModel,
       instructions: INSTRUCTIONS,
+      tools: openaiTools,
+      mcp: client,
     });
 
     const answer = await agent.ask(question);
