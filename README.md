@@ -98,6 +98,7 @@ The OpenAI model decides **what** to call. The agent does the calling. The model
 | **Dependency injection** | The `Agent` receives its OpenAI client, MCP client, model and tools from outside, which keeps secrets in one place and makes it easy to test with fakes. |
 | **Fail fast on configuration** | A missing `OPENAI_API_KEY` stops the app at startup with a clear message, not halfway through a request. |
 | **Strict TypeScript** | `strict: true`, typed MCP and OpenAI payloads, and type guards to narrow the model's mixed output items. |
+| **Tested without the network** | 25 Vitest unit tests run the real agent loop against fake OpenAI and MCP clients, including `call_id` matching across rounds and the safety limit. They run in under a second and cost nothing. |
 | **Clean shutdown** | The MCP connection is closed in a `finally` block, so the child process stops even when a request fails. |
 
 ---
@@ -108,7 +109,7 @@ The OpenAI model decides **what** to call. The agent does the calling. The model
 - **AI:** OpenAI Responses API with function calling
 - **Protocol:** Model Context Protocol, using `@modelcontextprotocol/sdk` (stdio transport)
 - **Docs source:** Context7 MCP server (`@upstash/context7-mcp`)
-- **Tooling:** `tsx` for development, `tsc` for type checking and builds, `dotenv` for configuration
+- **Tooling:** `tsx` for development, `tsc` for type checking and builds, Vitest for unit tests, `dotenv` for configuration
 
 ---
 
@@ -159,6 +160,8 @@ You don't need to install Context7. The app starts it with `npx` the first time 
 | Command | What it does |
 |---|---|
 | `npm run dev` | Run the app from source with `tsx` |
+| `npm test` | Run the unit tests once (Vitest) |
+| `npm run test:watch` | Re-run the tests on every save |
 | `npm run typecheck` | Type-check without building |
 | `npm run build` | Compile to `dist/` |
 | `npm start` | Run the compiled app |
@@ -177,7 +180,7 @@ You don't need to install Context7. The app starts it with `npx` the first time 
 - [x] Convert MCP tool schemas to OpenAI function tools
 - [x] Agent loop with tool calling, result passing and a safety limit
 - [x] Read the question from the terminal
+- [x] Unit tests for the config, the tool conversion and the agent loop, using fake OpenAI and MCP clients
 - [ ] Interactive chat: connect once, ask many questions, follow-up context
-- [ ] Unit tests for the tool conversion and the agent loop, using a fake OpenAI client
 - [ ] ESLint, Prettier and a GitHub Actions CI workflow
 - [ ] Stream the answer as it is generated
