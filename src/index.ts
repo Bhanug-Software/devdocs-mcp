@@ -4,8 +4,7 @@ import { askQuestion } from "./cli/prompt.js";
 import { loadConfig } from "./config.js";
 import { connectToContext7, listTools } from "./mcp/context7.js";
 import { toOpenAITools } from "./openai/tools.js";
-
-const INSTRUCTIONS = "You are a helpful assistant for developers. Answer clearly and briefly.";
+import { SYSTEM_PROMPT } from "./prompts/system.js";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -27,7 +26,7 @@ async function main(): Promise<void> {
     const agent = new Agent({
       openai,
       model: config.openaiModel,
-      instructions: INSTRUCTIONS,
+      instructions: SYSTEM_PROMPT,
       tools: openaiTools,
       mcp: client,
     });
