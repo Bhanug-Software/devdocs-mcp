@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { Agent } from "./agent.js";
+import { askSafely } from "./chat.js";
 import { createPrompt } from "./cli/prompt.js";
 import { loadConfig } from "./config.js";
 import { connectServers } from "./mcp/connect.js";
@@ -41,7 +42,7 @@ async function main(): Promise<void> {
         continue;
       }
 
-      const answer = await agent.ask(question);
+      const answer = await askSafely(agent, question);
       console.log(`\n${answer}`);
     }
 

@@ -4,6 +4,7 @@ import type {
   ResponseFunctionToolCall,
   ResponseInputItem,
 } from "openai/resources/responses/responses";
+import { errorMessage } from "./errors.js";
 import type { ToolCaller } from "./mcp/hub.js";
 import { toolResultToText } from "./mcp/tool-result.js";
 
@@ -63,13 +64,10 @@ export class Agent {
       for (const call of toolCalls) {
         console.log(`[round ${round}] ${call.name} ${call.arguments}`);
 
-        const args = JSON.parse(call.arguments) as Record<string, unknown>;
-        const result = await this.mcp.callTool({ name: call.name, arguments: args });
-
         toolOutputs.push({
           type: "function_call_output",
           call_id: call.call_id,
-          output: toolResultToText(result.content),
+          output: await this.runTool(call),
         });
       }
 
@@ -79,5 +77,20 @@ export class Agent {
     }
 
     throw new Error(`Stopped after ${MAX_ROUNDS} rounds without a final answer.`);
+  }
+
+  /**
+   * Runs one tool. If it fails, returns the error as text instead of throwing:
+   * the model can then tell the user or try another tool, and every tool call
+   * still gets an output with its call_id, which OpenAI requires.
+   */
+  private async runTool(call: ResponseFunctionToolCall): Promise<string> {
+    try {
+      const args = JSON.parse(call.arguments) as Record<string, unknown>;
+      const result = await this.mcp.callTool({ name: call.name, arguments: args });
+      return toolResultToText(result.content);
+    } catch (error) {
+      return `Tool error: ${errorMessage(error)}`;
+    }
   }
 }
