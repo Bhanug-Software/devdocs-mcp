@@ -48,4 +48,18 @@ describe("loadConfig", () => {
 
     expect(loadConfig().context7ApiKey).toBe("test-context7-key");
   });
+
+  it("leaves the DocMind folder undefined when it is not set", () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-openai-key");
+    vi.stubEnv("DOCMIND_DIR", "");
+
+    expect(loadConfig().docmindDir).toBeUndefined();
+  });
+
+  it("reads the DocMind folder when it is set", () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-openai-key");
+    vi.stubEnv("DOCMIND_DIR", "/path/to/docmind");
+
+    expect(loadConfig().docmindDir).toBe("/path/to/docmind");
+  });
 });

@@ -4,6 +4,8 @@
 
 Ask a question about a library. The agent fetches the current, official docs through the [Model Context Protocol (MCP)](https://modelcontextprotocol.io) and answers from them, with working code.
 
+It can also search **your own documents** (PDFs) through [DocMind](https://github.com/Bhanug-Software/docmind), a separate RAG service that is also an MCP server. The model decides, per question, whether to look in library docs, your documents, or both.
+
 Built from scratch in **TypeScript** with the **OpenAI Responses API** and the **MCP TypeScript SDK**, using no agent framework, so every step of the tool-calling loop is visible in the code.
 
 ---
@@ -87,19 +89,59 @@ The OpenAI model decides **what** to call. The agent does the calling. The model
 
 ---
 
+## Search your own documents (DocMind)
+
+devdocs-mcp can connect to several MCP servers at once. With [DocMind](https://github.com/Bhanug-Software/docmind) connected, the same agent answers from public library docs **and** your own PDFs:
+
+```text
+                               ┌──► Context7 (npx)   public library docs
+You ──► Agent ──► OpenAI       │
+            │                  │
+            └──► McpHub ───────┤
+                               └──► DocMind (uv)     your own PDFs (Python, Qdrant)
+```
+
+| You ask | The model uses |
+|---|---|
+| "How do I add middleware in Next.js 15?" | `context7__resolve-library-id`, `context7__query-docs` |
+| "What does the Kafka guide say about partitions?" | `docmind__search_documents` |
+| "Write Next.js code that follows our internal guide" | both |
+
+**How it works**
+
+- **One hub, many servers.** `McpHub` holds a connection per server. It lists every server's tools under a labeled name, `server__tool` (for example `docmind__search_documents`), so tools from different servers can't clash, and sends each call back to the server that owns it, under its real name.
+- **The prompt follows the servers.** With DocMind connected, the system prompt also allows questions about your own documents, tells the model when to use DocMind, to name the document it used, and to say so when the documents don't hold the answer.
+- **DocMind is optional.** Without `DOCMIND_DIR`, the app runs on Context7 only, exactly as before. If DocMind can't start, the app prints a warning and continues with Context7.
+
+**Turn it on**
+
+1. Set up [DocMind](https://github.com/Bhanug-Software/docmind) (it has its own `.env` with its keys) and start its database: `docker compose up -d qdrant`.
+2. Add its folder to this project's `.env`:
+   ```bash
+   DOCMIND_DIR=/absolute/path/to/docmind
+   ```
+3. `npm run dev`. The app prints `Connected to: context7, docmind.`
+
+devdocs-mcp starts DocMind itself (`uv --directory $DOCMIND_DIR run python mcp_server.py`) and passes it no keys; DocMind reads its own `.env`.
+
+---
+
 ## Engineering decisions
 
 | Decision | Why |
 |---|---|
 | **No agent framework** | The whole tool-calling loop is one `ask()` method of about 50 lines in [`src/agent.ts`](src/agent.ts), so it is easy to read, debug and change. |
-| **Least-privilege environment for the MCP server** | The child process gets only basic variables such as `PATH` and `HOME`, plus the Context7 key if set. The OpenAI key never reaches third-party code. |
+| **Least-privilege environment for every MCP server** | Each child process gets only basic variables such as `PATH` and `HOME`, plus what that server needs (the Context7 key if set; nothing for DocMind). The OpenAI key never reaches a server process. |
+| **Several MCP servers behind one hub** | `McpHub` gives the agent one `callTool()` however many servers there are, so the agent loop did not change when DocMind was added. A new server is one `ServerSpec`. |
+| **Tool names labeled with their server** | `server__tool` names keep tools from different servers apart and tell the hub where to send each call. `__` is safe because OpenAI tool names allow only letters, digits, `_` and `-`. |
+| **Optional servers fail soft** | DocMind is optional: if it can't start, the app warns and keeps working with Context7. Context7 is required, so its failure stops the app with a clear error. |
 | **Loop safety limit** | `MAX_ROUNDS = 10` stops a model that keeps calling tools, so a bad run cannot loop, and spend, forever. |
 | **Server-side conversation state** | Each round sends only the new tool results and continues with `previous_response_id`, instead of resending the whole history. |
 | **Dependency injection** | The `Agent` receives its OpenAI client, MCP client, model and tools from outside, which keeps secrets in one place and makes it easy to test with fakes. |
 | **Fail fast on configuration** | A missing `OPENAI_API_KEY` stops the app at startup with a clear message, not halfway through a request. |
 | **Strict TypeScript** | `strict: true`, typed MCP and OpenAI payloads, and type guards to narrow the model's mixed output items. |
-| **Tested without the network** | 25 Vitest unit tests run the real agent loop against fake OpenAI and MCP clients, including `call_id` matching across rounds and the safety limit. They run in under a second and cost nothing. |
-| **Clean shutdown** | The MCP connection is closed in a `finally` block, so the child process stops even when a request fails. |
+| **Tested without the network** | 59 Vitest unit tests run the real agent loop, the hub and server start-up against fake OpenAI and MCP clients, including `call_id` matching across rounds, routing calls to the right server and the safety limit. They run in under a second and cost nothing. |
+| **Clean shutdown** | Every MCP connection is closed in a `finally` block, even if one of them fails to close, so no child process is left running. |
 
 ---
 
@@ -108,7 +150,7 @@ The OpenAI model decides **what** to call. The agent does the calling. The model
 - **Language:** TypeScript (strict), Node.js, ES modules
 - **AI:** OpenAI Responses API with function calling
 - **Protocol:** Model Context Protocol, using `@modelcontextprotocol/sdk` (stdio transport)
-- **Docs source:** Context7 MCP server (`@upstash/context7-mcp`)
+- **Docs sources:** Context7 MCP server (`@upstash/context7-mcp`) for library docs; optionally [DocMind](https://github.com/Bhanug-Software/docmind) (Python, LangGraph, Qdrant) for your own PDFs
 - **Tooling:** `tsx` for development, `tsc` for type checking and builds, Vitest for unit tests, `dotenv` for configuration
 
 ---
@@ -122,8 +164,13 @@ src/
 ├── config.ts         loads and validates environment variables
 ├── cli/
 │   └── prompt.ts     reads the question from the terminal
+├── prompts/
+│   └── system.ts     builds the system prompt, with DocMind rules when it is connected
 ├── mcp/
-│   ├── context7.ts   starts and connects to the Context7 MCP server, lists its tools
+│   ├── servers.ts    how to start each MCP server (Context7, DocMind) and connect to it
+│   ├── connect.ts    starts the servers into one hub; DocMind is optional
+│   ├── hub.ts        McpHub: lists all servers' tools, routes each call to its server
+│   ├── tool-names.ts labels tool names with their server (docmind__search_documents)
 │   └── tool-result.ts  turns an MCP tool result into plain text
 └── openai/
     └── tools.ts      converts MCP tool definitions to OpenAI function tools
@@ -154,6 +201,7 @@ You don't need to install Context7. The app starts it with `npx` the first time 
 | `OPENAI_API_KEY` | Yes | | Your OpenAI API key |
 | `OPENAI_MODEL` | No | `gpt-5.4-mini` | The model that answers and decides on tool calls |
 | `CONTEXT7_API_KEY` | No | | Raises Context7's rate limits ([get one free](https://context7.com/dashboard)) |
+| `DOCMIND_DIR` | No | | Absolute path to a [DocMind](https://github.com/Bhanug-Software/docmind) folder, to also search your own PDFs |
 
 ### Scripts
 
@@ -181,6 +229,7 @@ You don't need to install Context7. The app starts it with `npx` the first time 
 - [x] Agent loop with tool calling, result passing and a safety limit
 - [x] Read the question from the terminal
 - [x] Unit tests for the config, the tool conversion and the agent loop, using fake OpenAI and MCP clients
+- [x] Connect to several MCP servers at once (Context7 + DocMind) through one hub
 - [ ] Interactive chat: connect once, ask many questions, follow-up context
 - [ ] ESLint, Prettier and a GitHub Actions CI workflow
 - [ ] Stream the answer as it is generated

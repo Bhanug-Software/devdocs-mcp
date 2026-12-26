@@ -1,4 +1,3 @@
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type OpenAI from "openai";
 import type { FunctionTool } from "openai/resources/responses/responses";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +42,7 @@ function createAgent() {
 
   const agent = new Agent({
     openai: { responses: { create } } as unknown as OpenAI,
-    mcp: { callTool } as unknown as Client,
+    mcp: { callTool },
     model: "test-model",
     instructions: "test instructions",
     tools: TOOLS,
