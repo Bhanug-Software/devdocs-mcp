@@ -2,27 +2,33 @@ import OpenAI from "openai";
 import { Agent } from "./agent.js";
 import { createPrompt } from "./cli/prompt.js";
 import { loadConfig } from "./config.js";
-import { connectToContext7, listTools } from "./mcp/context7.js";
+import { connectServers } from "./mcp/connect.js";
 import { toOpenAITools } from "./openai/tools.js";
-import { SYSTEM_PROMPT } from "./prompts/system.js";
+import { buildSystemPrompt } from "./prompts/system.js";
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const client = await connectToContext7({ apiKey: config.context7ApiKey });
+  const hub = await connectServers(config);
   const prompt = createPrompt();
 
   try {
-    const openaiTools = toOpenAITools(await listTools(client));
+    const hasDocmind = hub.serverNames.includes("docmind");
+    const openaiTools = toOpenAITools(await hub.listTools());
     const openai = new OpenAI({ apiKey: config.openaiApiKey });
     const agent = new Agent({
       openai,
       model: config.openaiModel,
-      instructions: SYSTEM_PROMPT,
+      instructions: buildSystemPrompt({ docmind: hasDocmind }),
       tools: openaiTools,
-      mcp: client,
+      mcp: hub,
     });
 
-    console.log('Connected to Context7. Ask about any library. Type "exit" to quit.');
+    console.log(`Connected to: ${hub.serverNames.join(", ")}.`);
+    console.log(
+      hasDocmind
+        ? 'Ask about any library or your own documents. Type "exit" to quit.'
+        : 'Ask about any library. Type "exit" to quit.',
+    );
 
     while (true) {
       const question = await prompt.ask("\nYou: ");
@@ -42,7 +48,7 @@ async function main(): Promise<void> {
     console.log("Bye!");
   } finally {
     prompt.close();
-    await client.close();
+    await hub.close();
   }
 }
 

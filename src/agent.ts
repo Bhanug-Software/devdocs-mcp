@@ -1,10 +1,10 @@
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import OpenAI from "openai";
 import type {
   FunctionTool,
   ResponseFunctionToolCall,
   ResponseInputItem,
 } from "openai/resources/responses/responses";
+import type { ToolCaller } from "./mcp/hub.js";
 import { toolResultToText } from "./mcp/tool-result.js";
 
 /** Safety limit: stop if the model keeps asking for tools without answering. */
@@ -15,7 +15,8 @@ export interface AgentOptions {
   model: string;
   instructions: string;
   tools: FunctionTool[];
-  mcp: Client;
+  /** Runs the tools: the McpHub, which sends each call to the right MCP server. */
+  mcp: ToolCaller;
 }
 
 export class Agent {
@@ -23,7 +24,7 @@ export class Agent {
   private readonly model: string;
   private readonly instructions: string;
   private readonly tools: FunctionTool[];
-  private readonly mcp: Client;
+  private readonly mcp: ToolCaller;
 
   constructor(options: AgentOptions) {
     this.openai = options.openai;
@@ -57,7 +58,7 @@ export class Agent {
         return response.output_text;
       }
 
-      // 4. Run each tool on Context7 and package the result
+      // 4. Run each tool on its MCP server and package the result
       const toolOutputs: ResponseInputItem[] = [];
       for (const call of toolCalls) {
         console.log(`[round ${round}] ${call.name} ${call.arguments}`);
