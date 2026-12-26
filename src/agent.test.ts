@@ -201,4 +201,61 @@ describe("Agent.ask", () => {
     );
     expect(create).toHaveBeenCalledTimes(10);
   });
+
+  it("sends a failed tool's error to the model instead of crashing, and still answers", async () => {
+    const { agent, create, callTool } = createAgent();
+    create
+      .mockResolvedValueOnce(
+        toolReply("resp_1", [{ callId: "call_DOWN", name: "docmind__search_documents", args: {} }]),
+      )
+      .mockResolvedValueOnce(textReply("resp_2", "DocMind is not reachable right now."));
+    callTool.mockRejectedValueOnce(new Error("Connection closed"));
+
+    const answer = await agent.ask("What does my guide say?");
+
+    expect(answer).toBe("DocMind is not reachable right now.");
+    expect(create.mock.calls[1]?.[0]).toMatchObject({
+      input: [
+        { type: "function_call_output", call_id: "call_DOWN", output: "Tool error: Connection closed" },
+      ],
+    });
+  });
+
+  it("reports broken tool arguments from the model as a tool error", async () => {
+    const { agent, create, callTool } = createAgent();
+    create
+      .mockResolvedValueOnce({
+        id: "resp_1",
+        output: [{ type: "function_call", call_id: "call_BAD", name: "query-docs", arguments: "{not json" }],
+        output_text: "",
+      })
+      .mockResolvedValueOnce(textReply("resp_2", "done"));
+
+    await agent.ask("question");
+
+    expect(callTool).not.toHaveBeenCalled();
+    const output = create.mock.calls[1]?.[0].input[0];
+    expect(output.call_id).toBe("call_BAD");
+    expect(output.output).toMatch(/^Tool error: /);
+  });
+
+  it("still answers every tool call, by call_id, when one of several fails", async () => {
+    const { agent, create, callTool } = createAgent();
+    create
+      .mockResolvedValueOnce(
+        toolReply("resp_1", [
+          { callId: "call_OK", name: "query-docs", args: {} },
+          { callId: "call_FAIL", name: "query-docs", args: {} },
+        ]),
+      )
+      .mockResolvedValueOnce(textReply("resp_2", "done"));
+    callTool.mockResolvedValueOnce(mcpText("docs")).mockRejectedValueOnce(new Error("timeout"));
+
+    await agent.ask("question");
+
+    expect(create.mock.calls[1]?.[0].input).toEqual([
+      { type: "function_call_output", call_id: "call_OK", output: "docs" },
+      { type: "function_call_output", call_id: "call_FAIL", output: "Tool error: timeout" },
+    ]);
+  });
 });
